@@ -24,6 +24,7 @@ hex = "0.4"
 hmac = "0.13"
 ring = "0.17"
 serde.workspace = true
+serde_ignored = "0.1.14"
 serde_json.workspace = true
 serde_yaml_ng = "0.10"
 sha2 = "0.11"

@@ -248,11 +248,16 @@ async fn aggregate_stats_and_display_names_respect_privacy() {
     let modules = store.list_repo_modules(&repo_id).await.expect("list modules");
     assert_eq!(modules.len(), 1);
 
-    let stats = store.list_module_aggregate_stats(&repo_id, 0.6).await.expect("agg stats");
-    assert_eq!(stats.len(), 1);
-    assert_eq!(stats[0].expert_count, 1);
-    assert!((stats[0].best_score - 0.82).abs() < 1e-9);
-    assert!((stats[0].ai_share - 0.6).abs() < 1e-9);
+    // Tara keeps her score private, so only she sees herself counted.
+    for (who, counted) in [(Who::Admin, 0), (Who::Owner, 1)] {
+        let stats = store
+            .list_module_aggregate_stats(&viewer(who), &repo_id, 0.6)
+            .await
+            .expect("agg stats");
+        assert_eq!(stats.len(), 1);
+        assert_eq!(stats[0].expert_count, counted, "{who:?}");
+        assert!((stats[0].ai_share - 0.6).abs() < 1e-9);
+    }
 
     let ids = vec!["tara".to_string()];
     let admin_names = store

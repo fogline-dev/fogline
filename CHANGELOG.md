@@ -11,12 +11,14 @@ All notable changes to Fogline are documented here. The format follows [Keep a C
 - `fogline-store`: the `Store` trait, the visibility rule as public functions, and a privacy test suite (feature `privacy-suite`) that any database behind Fogline must pass (#21).
 - `fogline-store`: `team_health_rows` computes team figures from plain records, so every database counts the same way (#21).
 - `fogline-platforms`: `redeliver_failed_webhooks` asks GitHub to send a GitHub App's failed webhooks again, which GitHub never does by itself (#21).
-
 - `fogline-git`: `walk_range` lists the commits a pull request adds, without reading older files (#21).
 - `fogline-flows`: a server can run the merge gate for a repository it knows by name instead of by local path, link the check run to a page, and learn when the AI share could not be computed (`pr_ai_share`) (#21).
+- `fogline`: every command that reads `.fogline.yml` warns about settings it doesn't know, such as a misspelled `visiblity`, instead of ignoring them silently.
 
 ### Changed
 
+- `fogline-mcp`: `who_understands`, `module_brief`, `coverage_risk` and `my_learning_path` count only experts who consented to `lead` visibility or wider, plus the person asking. The same goes for the prompts and the module resource. Before, a count could reveal that somebody who shares nothing is an expert (#82).
+- `fogline-store`: `list_module_aggregate_stats` takes the viewer, and no longer returns `best_score`, which can be one person's score (#82).
 - New crate `fogline-flows` holds the pull request briefing, merge gate, gate simulation and self-check logic that lived inside the `fogline` command line, so a server can run the same code. Commands and their output are unchanged (#21).
 - `fogline-flows`: the gate and self-check functions accept any `Store`, not only `SqliteStore` (#21).
 

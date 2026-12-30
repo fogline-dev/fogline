@@ -190,31 +190,31 @@ impl SqliteStore {
         Ok(modules)
     }
 
-    /// Return aggregate-only statistics per module in `repo_id` (expert count and best score only;
-    /// zero member IDs, names, emails, or individual scores).
+    /// Return aggregate-only statistics per module in `repo_id` for `viewer` (no member IDs, names,
+    /// emails, or individual scores).
+    ///
+    /// Experts count when they consented to `lead` visibility or wider (#82). `viewer` always
+    /// counts too: they may see their own score, and nobody else gets this result.
     ///
     /// # Errors
     ///
     /// Returns [`StoreError`] if querying `SQLite` or converting integer fields fails.
     pub async fn list_module_aggregate_stats(
         &self,
+        viewer: &ViewerContext,
         repo_id: &str,
         expert_threshold: f64,
     ) -> Result<Vec<ModuleAggregateStats>, StoreError> {
         let ai_share = self.repo_ai_share(repo_id).await?;
+        let mut counted = self.countable_member_ids().await?;
+        counted.insert(viewer.member_id.clone());
+        let experts = self.expert_counts_among(repo_id, expert_threshold, &counted).await?;
         let rows = sqlx::query(
-            "SELECT mo.id, mo.root_path, mo.name, mo.language, mo.line_count, mo.fan_in,
-                    mo.criticality,
-                    COUNT(CASE WHEN cs.score >= ? THEN 1 END) AS expert_count,
-                    COALESCE(MAX(cs.score), 0.0) AS best_score
-             FROM modules mo
-             LEFT JOIN comprehension_scores cs ON cs.module_id = mo.id
-             WHERE mo.repo_id = ?
-             GROUP BY mo.id, mo.root_path, mo.name, mo.language, mo.line_count, mo.fan_in,
-                      mo.criticality
-             ORDER BY mo.root_path ASC",
+            "SELECT id, root_path, name, language, line_count, fan_in, criticality
+             FROM modules
+             WHERE repo_id = ?
+             ORDER BY root_path ASC",
         )
-        .bind(expert_threshold)
         .bind(repo_id)
         .fetch_all(self.pool())
         .await?;
@@ -223,9 +223,10 @@ impl SqliteStore {
         for row in rows {
             let line_raw: i64 = row.try_get("line_count")?;
             let fan_raw: i64 = row.try_get("fan_in")?;
-            let expert_raw: i64 = row.try_get("expert_count")?;
+            let module_id: String = row.try_get("id")?;
             stats.push(ModuleAggregateStats {
-                module_id: row.try_get("id")?,
+                expert_count: experts.get(&module_id).copied().unwrap_or(0),
+                module_id,
                 root_path: row.try_get("root_path")?,
                 name: row.try_get("name")?,
                 language: row.try_get("language")?,
@@ -238,11 +239,6 @@ impl SqliteStore {
                     value: fan_raw.to_string(),
                 })?,
                 criticality: row.try_get("criticality")?,
-                expert_count: u32::try_from(expert_raw).map_err(|_| StoreError::InvalidValue {
-                    field: "expert_count",
-                    value: expert_raw.to_string(),
-                })?,
-                best_score: row.try_get("best_score")?,
                 ai_share,
             });
         }

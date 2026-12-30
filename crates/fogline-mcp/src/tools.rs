@@ -45,6 +45,8 @@ const SECONDS_PER_DAY_I64: i64 = 86_400;
 const DEFAULT_HEALTH_PERIOD_DAYS: u32 = 30;
 const MAX_HEALTH_PERIOD_DAYS: u32 = 3650;
 const MAX_DEBT_MODULES: usize = 10;
+/// Tells callers that expert counts leave people out, so a low count isn't read as a fact (#82).
+const COUNTED_EXPERTS_NOTE: &str = "Expert counts include only you and members who consented to `lead` visibility or wider, so real coverage may be higher.";
 
 /// Names of MCP tools that mutate state and require `mcp:write` scope over Streamable HTTP.
 pub(crate) const WRITE_TOOLS: [&str; 2] = ["record_decision", "teach_back"];
@@ -273,8 +275,10 @@ impl McpServerState {
         }
 
         let scoring = &self.policy.policy.scoring;
-        let stats =
-            self.store.list_module_aggregate_stats(&self.repo_id, scoring.expert_threshold).await?;
+        let stats = self
+            .store
+            .list_module_aggregate_stats(viewer, &self.repo_id, scoring.expert_threshold)
+            .await?;
 
         let mut candidate_paths = Vec::new();
         if let Some(t) = &explicit_target {
@@ -480,8 +484,10 @@ impl McpServerState {
         }
 
         let scoring = &self.policy.policy.scoring;
-        let stats =
-            self.store.list_module_aggregate_stats(&self.repo_id, scoring.expert_threshold).await?;
+        let stats = self
+            .store
+            .list_module_aggregate_stats(viewer, &self.repo_id, scoring.expert_threshold)
+            .await?;
         let Some(module) = resolve_module(&stats, &target) else {
             return Ok(tool_error_result(format!("no module matched `{target}`")));
         };
@@ -646,7 +652,8 @@ impl McpServerState {
             return Ok(tool_error_result("missing required string argument `path` or `module`"));
         };
         let threshold = self.policy.policy.scoring.expert_threshold;
-        let stats = self.store.list_module_aggregate_stats(&self.repo_id, threshold).await?;
+        let stats =
+            self.store.list_module_aggregate_stats(viewer, &self.repo_id, threshold).await?;
         let Some(module) = resolve_module(&stats, &target) else {
             return Ok(tool_error_result(format!("no module matched `{target}`")));
         };
@@ -655,6 +662,7 @@ impl McpServerState {
             "module_id": module.module_id,
             "module": module.root_path,
             "total_experts": module.expert_count,
+            "counted_members": COUNTED_EXPERTS_NOTE,
             "experts": experts_json.visible,
             "hidden_expert_count": experts_json.hidden_count,
             "hidden_summary": experts_json.hidden_summary,
@@ -682,8 +690,10 @@ impl McpServerState {
         target: &str,
     ) -> Result<Option<Value>, McpError> {
         let scoring = &self.policy.policy.scoring;
-        let stats =
-            self.store.list_module_aggregate_stats(&self.repo_id, scoring.expert_threshold).await?;
+        let stats = self
+            .store
+            .list_module_aggregate_stats(viewer, &self.repo_id, scoring.expert_threshold)
+            .await?;
         let Some(module) = resolve_module(&stats, target) else {
             return Ok(None);
         };
@@ -739,6 +749,7 @@ impl McpServerState {
             "is_critical": critical,
             "expert_count": module.expert_count,
             "min_experts": scoring.min_experts,
+            "counted_members": COUNTED_EXPERTS_NOTE,
             "comprehension_debt": round4(debt),
             "expert_threshold": scoring.expert_threshold,
             "symbols": symbols,
@@ -764,8 +775,10 @@ impl McpServerState {
         }
 
         let scoring = &self.policy.policy.scoring;
-        let stats =
-            self.store.list_module_aggregate_stats(&self.repo_id, scoring.expert_threshold).await?;
+        let stats = self
+            .store
+            .list_module_aggregate_stats(viewer, &self.repo_id, scoring.expert_threshold)
+            .await?;
 
         let mut seen_modules = BTreeSet::new();
         let mut unmatched_paths = Vec::new();
@@ -806,6 +819,7 @@ impl McpServerState {
 
         Ok(tool_json_result(&json!({
             "modules": modules_out,
+            "counted_members": COUNTED_EXPERTS_NOTE,
             "unmatched_paths": unmatched_paths,
         })))
     }
@@ -827,8 +841,10 @@ impl McpServerState {
             .await?;
         let score_by_module: BTreeMap<String, f64> =
             own_scores.into_iter().map(|s| (s.module_id, s.score)).collect();
-        let stats =
-            self.store.list_module_aggregate_stats(&self.repo_id, scoring.expert_threshold).await?;
+        let stats = self
+            .store
+            .list_module_aggregate_stats(viewer, &self.repo_id, scoring.expert_threshold)
+            .await?;
 
         let mut ranked: Vec<(u8, f64, f64, Value)> = Vec::new();
         for module in &stats {
@@ -900,6 +916,7 @@ impl McpServerState {
             "member_id": viewer.member_id,
             "expert_threshold": scoring.expert_threshold,
             "modules": items,
+            "counted_members": COUNTED_EXPERTS_NOTE,
         })))
     }
 
@@ -909,8 +926,10 @@ impl McpServerState {
         paths: &[String],
     ) -> Result<String, McpError> {
         let scoring = &self.policy.policy.scoring;
-        let stats =
-            self.store.list_module_aggregate_stats(&self.repo_id, scoring.expert_threshold).await?;
+        let stats = self
+            .store
+            .list_module_aggregate_stats(viewer, &self.repo_id, scoring.expert_threshold)
+            .await?;
         let mut seen = BTreeSet::new();
         let mut notes = Vec::new();
         for p in paths {
@@ -926,7 +945,7 @@ impl McpServerState {
             let reviewer_note = if experts.visible.is_empty() && experts.hidden_count > 0 {
                 format!("{} hidden expert(s) (request_intro available)", experts.hidden_count)
             } else if experts.visible.is_empty() {
-                "no verified experts yet".to_string()
+                "no experts share their scores yet".to_string()
             } else {
                 let names: Vec<&str> =
                     experts.visible.iter().filter_map(|v| v["name"].as_str()).collect();

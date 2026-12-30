@@ -865,7 +865,7 @@ async fn prompts_ground_in_caller_data_without_leaking_hidden_experts() {
     let review_txt = r[&2]["result"]["messages"][0]["content"]["text"].as_str().expect("review");
     assert!(review_txt.contains("src/payments"), "{review_txt}");
     assert!(review_txt.contains("at_risk=true"), "{review_txt}");
-    assert!(review_txt.contains("no verified experts yet"), "{review_txt}");
+    assert!(review_txt.contains("no experts share their scores yet"), "{review_txt}");
     assert!(!review_txt.contains("Tara"), "{review_txt}");
 
     // Confirm RFC 9728 metadata advertises both `mcp:read` and `mcp:write`.

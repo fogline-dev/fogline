@@ -40,6 +40,45 @@ pub fn parse_policy_file(raw: &str) -> Result<(PolicyLayer, ResolvedPolicy), Pol
     Ok((layer, resolved))
 }
 
+/// Settings in the text of a policy file that Fogline doesn't know, such as `visiblity` or
+/// `briefing.min_lines`.
+///
+/// They have no effect, so the default applies instead. That is easy to miss, and for a privacy
+/// setting it matters: callers should tell the user. It is not an error, so that a file written
+/// for a newer Fogline still works.
+///
+/// # Errors
+///
+/// Returns an error if the text is not YAML, or a value has the wrong type.
+pub fn unknown_policy_keys(raw: &str) -> Result<Vec<String>, PolicyFileError> {
+    let mut unknown = Vec::new();
+    let _: PolicyLayer =
+        serde_ignored::deserialize(serde_yaml_ng::Deserializer::from_str(raw), |path| {
+            unknown.push(key_path(&path));
+        })
+        .map_err(PolicyFileError::Yaml)?;
+    Ok(unknown)
+}
+
+/// `gates[0].when.size`, without the `?` that `serde_ignored` prints for each optional level.
+fn key_path(path: &serde_ignored::Path<'_>) -> String {
+    use serde_ignored::Path;
+    match path {
+        Path::Root => String::new(),
+        Path::Seq { parent, index } => format!("{}[{index}]", key_path(parent)),
+        Path::Map { parent, key } => {
+            let key = key.escape_debug();
+            match key_path(parent) {
+                parent if parent.is_empty() => key.to_string(),
+                parent => format!("{parent}.{key}"),
+            }
+        }
+        Path::Some { parent }
+        | Path::NewtypeStruct { parent }
+        | Path::NewtypeVariant { parent } => key_path(parent),
+    }
+}
+
 /// Read the policy that applies to `pr` through the platform's API, without a checkout.
 ///
 /// The file comes from the target branch, never from the pull request, which could otherwise
@@ -121,6 +160,31 @@ mod tests {
         };
         let repo = RepoRef::new("acme", "app").expect("repo");
         fetch_target_policy(&platform, &repo, &pr).await
+    }
+
+    #[test]
+    fn unknown_keys_are_named_at_every_level() {
+        let raw = "version: 1
+visiblity:
+  individual: private
+briefing:
+  min_lines: 5
+gates:
+  - name: core
+    paths: [\"**\"]
+    mode: advisory
+    when: { size: 10 }
+";
+        assert_eq!(
+            unknown_policy_keys(raw).expect("valid YAML"),
+            ["visiblity", "briefing.min_lines", "gates[0].when.size"]
+        );
+    }
+
+    #[test]
+    fn unknown_keys_cannot_forge_terminal_output() {
+        let raw = "version: 1\n\"a\\nb\\e[2J\": 1\n";
+        assert_eq!(unknown_policy_keys(raw).expect("valid YAML"), ["a\\nb\\u{1b}[2J"]);
     }
 
     #[tokio::test]

@@ -477,10 +477,9 @@ pub struct ModuleAggregateStats {
     pub fan_in: u32,
     /// Normalized criticality in `0.0..=1.0`.
     pub criticality: f64,
-    /// Number of members with comprehension score `>= expert_threshold`.
+    /// Members with comprehension score `>= expert_threshold` who consented to `lead` visibility or
+    /// wider, plus the viewer.
     pub expert_count: u32,
-    /// Highest comprehension score on this module (`0.0` when no scores exist).
-    pub best_score: f64,
     /// Repository-level AI line share (`0.0..=1.0`; `0.0` if no commits are stored).
     pub ai_share: f64,
 }
