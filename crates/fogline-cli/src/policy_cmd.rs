@@ -6,7 +6,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Error, Result, anyhow};
 use fogline_core::{PolicyLayer, Preset, ResolvedPolicy, resolve_policy};
-use fogline_flows::policy::{POLICY_FILE, PolicyFileError, parse_policy_file};
+use fogline_flows::policy::{POLICY_FILE, PolicyFileError, parse_policy_file, unknown_policy_keys};
 use fogline_flows::simulate::simulate_policy_on_commits;
 use fogline_git::{WalkOptions, walk_history};
 
@@ -55,7 +55,8 @@ pub fn run_simulate(repo_path: &Path, file: Option<&Path>, days: u32) -> Result<
     Ok(())
 }
 
-/// Read and resolve a `.fogline.yml` policy file.
+/// Read and resolve a `.fogline.yml` policy file, with a warning on stderr for every setting that
+/// Fogline doesn't know and therefore ignores.
 ///
 /// # Errors
 ///
@@ -63,7 +64,7 @@ pub fn run_simulate(repo_path: &Path, file: Option<&Path>, days: u32) -> Result<
 pub fn load_policy_file(file: &Path) -> Result<(PolicyLayer, ResolvedPolicy)> {
     let raw = fs::read_to_string(file)
         .with_context(|| format!("failed to read policy file `{}`", file.display()))?;
-    parse_policy_file(&raw).map_err(|err| {
+    let loaded = parse_policy_file(&raw).map_err(|err| {
         let file = file.display();
         match err {
             PolicyFileError::Yaml(e) => {
@@ -76,7 +77,15 @@ pub fn load_policy_file(file: &Path) -> Result<(PolicyLayer, ResolvedPolicy)> {
                 Error::new(e).context(format!("failed to resolve policy in `{file}`"))
             }
         }
-    })
+    })?;
+    for key in unknown_policy_keys(&raw).unwrap_or_default() {
+        eprintln!(
+            "warning: `{key}` in `{}` is not a Fogline setting, so it has no effect. \
+             Check the spelling.",
+            file.display()
+        );
+    }
+    Ok(loaded)
 }
 
 /// Load `<repo_root>/.fogline.yml` if present, or fall back to [`Preset::Balanced`].

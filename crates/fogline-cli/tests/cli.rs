@@ -93,6 +93,7 @@ fn demo_and_policy_validate_explain_work_on_repo_policy() {
     let val_out = String::from_utf8_lossy(&val.stdout);
     assert!(val_out.contains("OK:"));
     assert!(val_out.contains("visibility=Private"));
+    assert!(val.stderr.is_empty(), "{}", String::from_utf8_lossy(&val.stderr));
 
     let exp = Command::new(fogline_bin())
         .args(["policy", "explain", "crates/fogline-core/src/score.rs", "--file"])
@@ -132,6 +133,29 @@ fn policy_validate_reports_out_of_range_values() {
     assert!(stderr.contains("scoring.expert_threshold"), "stderr: {stderr}");
     assert!(stderr.contains("1.5"), "stderr: {stderr}");
     assert!(stderr.contains("at most 1"), "stderr: {stderr}");
+}
+
+#[test]
+fn policy_validate_warns_about_unknown_settings() {
+    let tmp = TempDir::new("typo-policy");
+    let file = tmp.path.join(".fogline.yml");
+    let validate = |policy: &str| {
+        fs::write(&file, policy).expect("write policy");
+        Command::new(fogline_bin())
+            .args(["policy", "validate", "--file"])
+            .arg(&file)
+            .output()
+            .expect("run policy validate")
+    };
+
+    let typo = validate("version: 1\nvisiblity:\n  individual: team\n");
+    assert!(typo.status.success(), "a file for a newer Fogline must keep working");
+    let stderr = String::from_utf8_lossy(&typo.stderr);
+    assert!(stderr.contains("warning: `visiblity`"), "stderr: {stderr}");
+    assert!(stderr.contains("has no effect"), "stderr: {stderr}");
+
+    let correct = validate("version: 1\nvisibility:\n  individual: team\n");
+    assert!(correct.stderr.is_empty(), "{}", String::from_utf8_lossy(&correct.stderr));
 }
 
 #[test]
