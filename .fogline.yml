@@ -8,6 +8,7 @@ mode: ci_only
 llm:
   provider: anthropic
   key_env: FOGLINE_LLM_KEY
+  models: { briefing: small }   # Claude Haiku; the default for briefings is the large model
   monthly_budget_usd: 20
 
 visibility:

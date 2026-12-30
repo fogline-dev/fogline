@@ -1,0 +1,42 @@
+name: Fogline briefing
+
+# Posts a real briefing on pull requests that carry the `briefing` label. Off by default, because
+# every briefing calls a paid API. The key lives in the protected `llm-evals` environment, so each
+# run waits for the maintainer's approval.
+#
+# This runs the released Action the way other teams run it, not the code in the pull request, so
+# nothing built from the pull request ever sees the key.
+
+on:
+  pull_request:
+    types: [labeled, synchronize]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: fogline-briefing-${{ github.event.pull_request.number }}
+  # A newer push replaces a run that still waits for approval. Other labels must not.
+  cancel-in-progress: ${{ github.event.action == 'synchronize' }}
+
+jobs:
+  briefing:
+    name: Post the briefing
+    # Pull requests from forks get no secrets, so there is nothing to approve.
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      contains(github.event.pull_request.labels.*.name, 'briefing') &&
+      (github.event.action == 'synchronize' || github.event.label.name == 'briefing')
+    runs-on: ubuntu-latest
+    environment: llm-evals
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: fogline-dev/fogline/integrations/github-action@v0.2.1
+        with:
+          gate: "false" # the Fogline workflow already runs it
+          brief: "true"
+          llm-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
