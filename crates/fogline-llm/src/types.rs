@@ -200,8 +200,9 @@ pub struct PrBriefingInput {
 pub struct RiskySpot {
     /// Repository-relative file path.
     pub file: String,
-    /// 1-based line number in the file.
-    pub line: u32,
+    /// 1-based line number in the new file, when known.
+    #[serde(default)]
+    pub line: Option<u32>,
     /// Concise explanation of why the change is risky.
     pub reason: String,
 }
@@ -217,7 +218,23 @@ pub struct PrBriefingOutput {
     pub what_to_check: Vec<String>,
 }
 
+/// Most risky spots a briefing shows. A longer list hides the risks that matter.
+pub const MAX_RISKY_SPOTS: usize = 5;
+/// Most review checklist items a briefing shows.
+pub const MAX_CHECKS: usize = 5;
+
 impl PrBriefingOutput {
+    /// Drop spots and line numbers that `diff` doesn't contain, then keep the first
+    /// [`MAX_RISKY_SPOTS`] spots and [`MAX_CHECKS`] checks. The prompt asks for the most serious
+    /// first.
+    #[must_use]
+    pub fn checked_against(mut self, diff: &str) -> Self {
+        self.risky_spots = crate::diff::check_spots(self.risky_spots, diff);
+        self.risky_spots.truncate(MAX_RISKY_SPOTS);
+        self.what_to_check.truncate(MAX_CHECKS);
+        self
+    }
+
     /// Validate semantic invariants.
     ///
     /// # Errors

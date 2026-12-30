@@ -610,3 +610,46 @@ async fn ticket_context_changes_invalidate_briefing_and_questions_cache() {
         .expect("changed AC must miss cache");
     assert!(!q_service.usage_log()[2].cached);
 }
+
+#[tokio::test]
+async fn briefing_shows_line_numbers_and_keeps_only_risks_the_diff_supports() {
+    let spot = |file: &str, line: u32| json!({"file": file, "line": line, "reason": "r"});
+    let provider = MockProvider::new(
+        LlmProviderKind::Openai,
+        json!({
+            "summary": "Adds a guard.",
+            "risky_spots": [
+                spot("src/pay.rs", 41),
+                spot("src/pay.rs", 900),
+                spot("src/not_in_the_diff.rs", 1),
+                {"file": "src/pay.rs", "line": null, "reason": "r"},
+                {"file": "src/pay.rs", "reason": "r"},
+                spot("src/pay.rs", 40),
+                spot("src/pay.rs", 41),
+            ],
+            "what_to_check": ["1", "2", "3", "4", "5", "6"]
+        })
+        .to_string(),
+    );
+    let service = LlmService::new(balanced_llm_policy(LlmProviderKind::Openai, 10.0), provider);
+    let input = PrBriefingInput {
+        pr_title: "guard".to_string(),
+        diff: "diff --git a/src/pay.rs b/src/pay.rs\n@@ -40 +40,2 @@\n a();\n+guard();\n"
+            .to_string(),
+        touched_modules: vec!["src".to_string()],
+        knowledge_entries: Vec::new(),
+        linked_ticket: None,
+        ticket: None,
+    };
+    assert!(PromptRegistry.build_pr_briefing(&input).contains(" 40| a();\n+41| guard();"));
+
+    // The second answer comes from the cache and must be checked as well.
+    for _ in 0..2 {
+        let out = service.pr_briefing(&input).await.expect("briefing");
+        let lines: Vec<Option<u32>> = out.risky_spots.iter().map(|s| s.line).collect();
+        assert_eq!(lines, [Some(41), None, None, None, Some(40)]);
+        assert!(out.risky_spots.iter().all(|s| s.file == "src/pay.rs"));
+        assert_eq!(out.what_to_check, ["1", "2", "3", "4", "5"]);
+    }
+    assert!(service.usage_log()[1].cached);
+}

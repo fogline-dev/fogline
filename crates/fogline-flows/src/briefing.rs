@@ -223,11 +223,11 @@ pub fn render_briefing_markdown(
     if !briefing.risky_spots.is_empty() {
         let _ = writeln!(out, "### Risky Spots\n");
         for spot in &briefing.risky_spots {
+            let line = spot.line.map_or_else(String::new, |line| format!(":{line}"));
             let _ = writeln!(
                 out,
-                "- `{}:{}` — {}",
+                "- `{}{line}` — {}",
                 sanitize_comment_text(&spot.file),
-                spot.line,
                 sanitize_comment_text(&spot.reason)
             );
         }
@@ -461,6 +461,42 @@ mod tests {
             ],
             "what_to_check": ["Verify duplicate charge requests remain idempotent"]
         })
+    }
+
+    #[test]
+    fn a_risk_without_a_line_number_shows_only_the_file() {
+        let user = fogline_platforms::PlatformUser {
+            login: "alice".to_string(),
+            id: "1".to_string(),
+            email: None,
+        };
+        let pr = PullRequest {
+            number: 7,
+            title: "t".to_string(),
+            body: String::new(),
+            state: fogline_platforms::PrState::Open,
+            author: user,
+            base_ref: "main".to_string(),
+            head_ref: "feat".to_string(),
+            base_sha: "a".repeat(40),
+            head_sha: "b".repeat(40),
+            html_url: String::new(),
+            draft: false,
+            additions: 1,
+            deletions: 0,
+            changed_files: 1,
+        };
+        let briefing: PrBriefingOutput = serde_json::from_value(json!({
+            "summary": "s",
+            "risky_spots": [
+                { "file": "a.rs", "line": 3, "reason": "first" },
+                { "file": "b.rs", "line": null, "reason": "second" }
+            ],
+            "what_to_check": []
+        }))
+        .expect("briefing");
+        let text = render_briefing_markdown(&pr, &[], &[], &briefing);
+        assert!(text.contains("- `a.rs:3` — first\n- `b.rs` — second\n"), "{text}");
     }
 
     fn run_git(repo: &Path, args: &[&str]) -> String {

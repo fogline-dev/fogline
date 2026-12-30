@@ -3,6 +3,7 @@
 use std::fmt::Write as _;
 
 use crate::cache::sha256_hex;
+use crate::diff::number_diff_lines;
 use crate::{
     AnswerGradingInput, LlmFeature, ModuleBriefInput, PrBriefingInput, ReviewSubstanceInput,
     SelfCheckQuestionsInput, TeachBackInput, TriageInput,
@@ -98,7 +99,7 @@ impl PromptRegistry {
         for (idx, entry) in input.knowledge_entries.iter().enumerate() {
             let _ = writeln!(out, "{}", wrap_untrusted_data(&format!("knowledge_{idx}"), entry));
         }
-        let _ = writeln!(out, "{}", wrap_untrusted_data("diff", &input.diff));
+        let _ = writeln!(out, "{}", wrap_untrusted_data("diff", &number_diff_lines(&input.diff)));
         out
     }
 
