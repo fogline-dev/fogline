@@ -244,6 +244,17 @@ async fn invoke(
     }
 }
 
+fn assert_hidden_experts(tag: &str, res: &Value, counted: u32) {
+    assert_eq!(res["hidden_expert_count"], counted, "{tag}");
+    if counted == 1 {
+        assert_eq!(res["hidden_summary"], "1 person understands this module", "{tag}");
+        assert_eq!(res["actions"][0]["kind"], "request_intro", "{tag}");
+    } else {
+        assert!(res["hidden_summary"].is_null(), "{tag}: {res}");
+        assert!(res["actions"].as_array().expect("actions").is_empty(), "{tag}: {res}");
+    }
+}
+
 async fn assert_viewer_privacy(
     state: &McpServerState,
     client: &reqwest::Client,
@@ -257,6 +268,9 @@ async fn assert_viewer_privacy(
         who == Who::TaraOwner || (can_see_tara(who, consent) && can_see_tara(who, policy_vis));
     // The entry itself is `team`, so consent and policy can each narrow it further.
     let expect_team_knowledge = expect_tara_visible && can_see_tara(who, VisibilityLevel::Team);
+
+    // Without consent to at least `lead`, nobody but Tara learns that the module has an expert.
+    let counted = u32::from(who == Who::TaraOwner || consent >= VisibilityLevel::Lead);
 
     for transport in ["stdio", "http"] {
         let tag = format!("{transport} consent={consent:?} policy={policy_vis:?} who={who:?}");
@@ -303,6 +317,18 @@ async fn assert_viewer_privacy(
         )
         .await;
 
+        assert_eq!(who_res["total_experts"], counted, "{tag}");
+        assert_eq!(brief_res["expert_count"], counted, "{tag}");
+        assert_eq!(risk_res["modules"][0]["expert_count"], counted, "{tag}");
+        assert_eq!(risk_res["modules"][0]["coverage_risk"], true, "{tag}");
+        if who != Who::TaraOwner {
+            assert_eq!(learn_res["modules"][0]["expert_count"], counted, "{tag}");
+        }
+        for res in [&who_res, &brief_res, &risk_res, &learn_res] {
+            let note = res["counted_members"].as_str().expect("note");
+            assert!(note.contains("consented"), "{tag}: {note}");
+        }
+
         if expect_tara_visible {
             assert_eq!(who_res["experts"].as_array().expect("exp").len(), 1, "{tag}");
             assert_eq!(who_res["hidden_expert_count"], 0, "{tag}");
@@ -312,9 +338,9 @@ async fn assert_viewer_privacy(
             // Tara is the only person with a score here, so a module "best score" would be hers.
             assert!(brief_res.get("best_score").is_none(), "{tag}: {brief_res}");
             assert_no_tara_leak(&format!("{tag} coverage_risk"), &risk_res);
-            assert_eq!(who_res["hidden_expert_count"], 1, "{tag}");
-            assert_eq!(who_res["hidden_summary"], "1 person understands this module", "{tag}");
-            assert_eq!(who_res["actions"][0]["kind"], "request_intro", "{tag}");
+            for res in [&who_res, &brief_res, &risk_res["modules"][0]] {
+                assert_hidden_experts(&tag, res, counted);
+            }
         }
 
         if who == Who::TaraOwner {
