@@ -4,6 +4,15 @@ All notable changes to Fogline are documented here. The format follows [Keep a C
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-31
+
+Shorter and more accurate pull request briefings, stricter privacy in the MCP tools, and warnings for typos in `.fogline.yml`. The pull request logic is now a library that a server can use.
+
+**Before you upgrade:**
+
+- The MCP tools count only experts who consented to `lead` visibility or wider, plus the person asking. Counts drop until members run `fogline consent --set lead` or wider.
+- If you use the crates as libraries: `RiskySpot::line` in `fogline-llm` and `list_module_aggregate_stats` in `fogline-store` changed.
+
 ### Added
 
 - `fogline-platforms`: GitHub App login. `create_installation_token` signs in as the app and gets a one-hour token limited to one repository and the permissions Fogline needs. Debug output of tokens and keys hides the secret (#21).
@@ -134,7 +143,8 @@ First public pre-release: the local CLI (`fogline scan`, `fogline map`, `fogline
 
 - Change decay no longer counts a member's own later commits against their earlier evidence, so steady contributors aren't scored below one-commit authors (#75).
 
-[Unreleased]: https://github.com/fogline-dev/fogline/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/fogline-dev/fogline/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/fogline-dev/fogline/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/fogline-dev/fogline/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/fogline-dev/fogline/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/fogline-dev/fogline/releases/tag/v0.1.0

@@ -35,7 +35,7 @@ inputs:
     default: "false"
   version:
     description: Fogline release to install.
-    default: v0.2.1
+    default: v0.3.0
   binary:
     description: Path to a `fogline` binary to use instead of installing a release.
     default: ""
