@@ -12,6 +12,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
+use fogline_flows::policy::{parse_policy_file, unknown_policy_keys};
+use fogline_llm::eval::ReferenceEvalProvider;
+use fogline_llm::{LlmFeature, LlmService};
 use serde_json::{Value, json};
 use serde_yaml_ng::Value as Yaml;
 
@@ -396,4 +399,22 @@ fn only_releases_from_before_the_move_may_be_signed_by_the_old_repository() {
             "{version}: {calls}"
         );
     }
+}
+
+#[test]
+fn the_setup_page_names_the_default_briefing_model_and_the_switch_works() {
+    let readme = fs::read_to_string(action_dir().join("README.md")).expect("README");
+    let (_, section) = readme.split_once("### Choose the model for briefings").expect("section");
+    let (text, rest) = section.split_once("```yaml\n").expect("example");
+    let (example, _) = rest.split_once("```").expect("end of example");
+    assert!(text.contains("Claude Opus") && text.contains("Claude Haiku"), "{text}");
+
+    let model = |policy: &str| {
+        let (_, resolved) = parse_policy_file(policy).expect("policy");
+        LlmService::new(resolved.policy.llm, ReferenceEvalProvider)
+            .resolve_model(LlmFeature::PrBriefing)
+    };
+    assert_eq!(unknown_policy_keys(example).expect("yaml"), Vec::<String>::new());
+    assert!(model("version: 1\n").contains("claude-opus"));
+    assert!(model(example).contains("claude-haiku"));
 }
