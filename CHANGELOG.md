@@ -4,6 +4,10 @@ All notable changes to Fogline are documented here. The format follows [Keep a C
 
 ## [Unreleased]
 
+### Fixed
+
+- Briefings no longer drop risks in files whose path contains ` b/`, such as `lib b/pay.rs`.
+
 ## [0.3.0] - 2026-12-31
 
 Shorter and more accurate pull request briefings, stricter privacy in the MCP tools, and warnings for typos in `.fogline.yml`. The pull request logic is now a library that a server can use.

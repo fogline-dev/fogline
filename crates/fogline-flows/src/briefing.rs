@@ -463,6 +463,42 @@ mod tests {
         })
     }
 
+    #[tokio::test]
+    async fn keeps_risks_in_a_folder_whose_name_ends_in_b() {
+        // `diff --git a/lib b/pay.rs b/lib b/pay.rs` alone doesn't say where the path starts.
+        let sha = "6666666666666666666666666666666666666666";
+        let mock_gh = StatefulGitHubMock::new(
+            gh_pr_json(sha, 60, 0, "Guard retries"),
+            json!([{
+                "filename": "lib b/pay.rs",
+                "status": "modified",
+                "additions": 60,
+                "deletions": 0,
+                "patch": "@@ -7 +7,2 @@\n start();\n+retry();\n"
+            }]),
+        );
+        let adapter =
+            GitHubAppAdapter::with_transport(GitHubAppConfig::new("tok"), mock_gh.clone());
+        let policy = Policy::from_preset(Preset::Balanced);
+        let llm = LlmService::new(
+            policy.llm.clone(),
+            MockLlm::new(&json!({
+                "summary": "Retries once.",
+                "risky_spots": [
+                    { "file": "lib b/pay.rs", "line": 8, "reason": "Charges twice" }
+                ],
+                "what_to_check": ["Retries"]
+            })),
+        );
+        let pr_ref = PullRequestRef { repo: RepoRef::parse("acme/repo").expect("repo"), number: 7 };
+
+        run_pr_briefing(&adapter, &llm, &policy, &pr_ref, &BriefingOptions::default(), None)
+            .await
+            .expect("briefing");
+        let body = &mock_gh.comments()[0].2;
+        assert!(body.contains("- `lib b/pay.rs:8` — Charges twice"), "{body}");
+    }
+
     #[test]
     fn a_risk_without_a_line_number_shows_only_the_file() {
         let user = fogline_platforms::PlatformUser {

@@ -22,13 +22,17 @@ pub fn short_sha(sha: &str) -> &str {
 
 /// The changed files' patches as one text for the model, at most `max_chars` characters long.
 ///
-/// Files whose patch the platform leaves out, such as binary ones, get a line with their counts.
+/// Each file starts with the header lines of `git diff`, with its real path in them even when the
+/// file is new or deleted. Files whose patch the platform leaves out, such as binary ones, get a line with their counts.
 #[must_use]
 pub fn diff_text(files: &[ChangedFile], max_chars: usize) -> String {
     let mut buf = String::new();
     for file in files {
         let old_path = file.previous_path.as_deref().unwrap_or(&file.path);
         let _ = writeln!(buf, "diff --git a/{old_path} b/{}", file.path);
+        // Platforms return patches without these two lines. The first line alone is ambiguous for
+        // a path that contains " b/".
+        let _ = writeln!(buf, "--- a/{old_path}\n+++ b/{}", file.path);
         match &file.patch {
             Some(patch) => {
                 buf.push_str(patch);
@@ -51,4 +55,43 @@ fn truncate_utf8(input: &str, max_chars: usize) -> String {
     let mut out = input[..end].to_string();
     out.push_str("\n... (diff truncated)\n");
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use fogline_platforms::FileChangeStatus;
+
+    use super::*;
+
+    fn file(path: &str, previous_path: Option<&str>, hunks: Option<&str>) -> ChangedFile {
+        ChangedFile {
+            path: path.to_string(),
+            previous_path: previous_path.map(str::to_string),
+            status: FileChangeStatus::Modified,
+            additions: 1,
+            deletions: 0,
+            patch: hunks.map(str::to_string),
+        }
+    }
+
+    #[test]
+    fn every_file_starts_with_its_old_and_new_path() {
+        let files = [
+            file("new.rs", Some("old.rs"), Some("@@ -1 +1,2 @@\n a\n+b")),
+            file("logo.png", None, None),
+        ];
+        assert_eq!(
+            diff_text(&files, 1_000),
+            "diff --git a/old.rs b/new.rs\n\
+             --- a/old.rs\n\
+             +++ b/new.rs\n\
+             @@ -1 +1,2 @@\n \
+             a\n\
+             +b\n\
+             diff --git a/logo.png b/logo.png\n\
+             --- a/logo.png\n\
+             +++ b/logo.png\n\
+             (Modified; +1 -0)\n"
+        );
+    }
 }
