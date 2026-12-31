@@ -108,7 +108,10 @@ impl<P: LlmProvider, C: LlmCache> LlmService<P, C> {
     /// Returns [`LlmError`] if budget is exhausted, transport fails, or output fails schema checks.
     pub async fn pr_briefing(&self, input: &PrBriefingInput) -> Result<PrBriefingOutput, LlmError> {
         let user_prompt = self.prompts.build_pr_briefing(input);
-        self.execute(LlmFeature::PrBriefing, input, user_prompt, PrBriefingOutput::validate).await
+        let briefing: PrBriefingOutput = self
+            .execute(LlmFeature::PrBriefing, input, user_prompt, PrBriefingOutput::validate)
+            .await?;
+        Ok(briefing.checked_against(&input.diff))
     }
 
     /// Generate self-check questions in the configured language.

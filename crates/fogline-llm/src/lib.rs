@@ -5,6 +5,7 @@
 
 pub mod budget;
 pub mod cache;
+pub mod diff;
 mod error;
 pub mod eval;
 pub mod prompt;
@@ -26,8 +27,9 @@ pub use provider::{
 pub use service::LlmService;
 pub use types::{
     AnswerGradingInput, AnswerGradingOutput, LlmCompletionRequest, LlmCompletionResponse,
-    LlmFeature, ModelTier, ModuleBriefInput, ModuleBriefOutput, PrBriefingInput, PrBriefingOutput,
-    ReviewSubstanceInput, ReviewSubstanceOutput, RiskySpot, SelfCheckQuestion,
-    SelfCheckQuestionsInput, SelfCheckQuestionsOutput, TeachBackInput, TeachBackOutput,
-    TicketContext, TriageAction, TriageInput, TriageOutput, UsageRecord, output_json_schema,
+    LlmFeature, MAX_CHECKS, MAX_RISKY_SPOTS, ModelTier, ModuleBriefInput, ModuleBriefOutput,
+    PrBriefingInput, PrBriefingOutput, ReviewSubstanceInput, ReviewSubstanceOutput, RiskySpot,
+    SelfCheckQuestion, SelfCheckQuestionsInput, SelfCheckQuestionsOutput, TeachBackInput,
+    TeachBackOutput, TicketContext, TriageAction, TriageInput, TriageOutput, UsageRecord,
+    output_json_schema,
 };

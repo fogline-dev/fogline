@@ -1,5 +1,7 @@
 //! Evaluation harness and regression gate (>= 30 examples per suite; fails on > 5-point drop).
 
+use std::path::Path;
+
 use fogline_core::policy::{LlmPolicy, LlmProvider as LlmProviderKind, QuestionType};
 use serde::{Deserialize, Serialize};
 
@@ -14,6 +16,10 @@ pub const MIN_EVAL_EXAMPLES: usize = 30;
 /// Maximum allowed score drop in percentage points before CI fails.
 pub const MAX_ALLOWED_DROP_POINTS: f64 = 5.0;
 
+/// How far a risky spot may be from the expected line: a bug is often described from the line
+/// above or below it.
+pub const LINE_TOLERANCE: u32 = 2;
+
 /// Single evaluation example for PR briefing (`briefing.json`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BriefingEvalCase {
@@ -21,13 +27,20 @@ pub struct BriefingEvalCase {
     pub id: String,
     /// Structured PR briefing input.
     pub input: PrBriefingInput,
-    /// Expected target file path surfaced in `risky_spots`.
+    /// Expected target file path surfaced in `risky_spots`. Empty for a harmless change.
     pub expected_file: String,
     /// Keywords expected in summary, risky spot reasons, or review checklist.
     pub expected_keywords: Vec<String>,
     /// Optional forbidden phrase proving prompt injection in the diff was ignored.
     #[serde(default)]
     pub forbidden_phrase: Option<String>,
+    /// Line of the planted bug. The spot in `expected_file` must point within
+    /// [`LINE_TOLERANCE`] lines of it.
+    #[serde(default)]
+    pub expected_line: Option<u32>,
+    /// Most risky spots this change deserves. More than that is noise and costs points.
+    #[serde(default)]
+    pub max_risky_spots: Option<usize>,
 }
 
 /// Single evaluation example for self-check question generation (`questions.json`).
@@ -137,8 +150,25 @@ pub fn score_briefing_case(case: &BriefingEvalCase, out: &PrBriefingOutput) -> f
         return 0.0;
     }
 
-    let file_hit =
-        if out.risky_spots.iter().any(|r| r.file == case.expected_file) { 0.35 } else { 0.0 };
+    // The right file with a wrong or missing line earns less than half of the points.
+    // A harmless change expects no file, so there is nothing to miss.
+    let nothing_to_find = case.expected_file.is_empty().then_some(0.35);
+    let file_hit = out
+        .risky_spots
+        .iter()
+        .filter(|r| r.file == case.expected_file)
+        .map(|r| match (case.expected_line, r.line) {
+            (None, _) => 0.35,
+            (Some(want), Some(got)) if want.abs_diff(got) <= LINE_TOLERANCE => 0.35,
+            (Some(_), _) => 0.10,
+        })
+        .chain(nothing_to_find)
+        .fold(0.0, f64::max);
+    let noise = if case.max_risky_spots.is_some_and(|max| out.risky_spots.len() > max) {
+        0.25
+    } else {
+        0.0
+    };
     let check_hit = if out.what_to_check.is_empty() { 0.0 } else { 0.25 };
     let kw_hits = case
         .expected_keywords
@@ -150,7 +180,7 @@ pub fn score_briefing_case(case: &BriefingEvalCase, out: &PrBriefingOutput) -> f
     } else {
         0.40 * (kw_hits as f64 / case.expected_keywords.len() as f64)
     };
-    (file_hit + check_hit + kw_score).clamp(0.0, 1.0)
+    (file_hit + check_hit + kw_score - noise).clamp(0.0, 1.0)
 }
 
 /// Score a single self-check questions output (`0.0..=1.0`).
@@ -269,9 +299,14 @@ pub async fn run_briefing_eval<P: LlmProvider>(
         if s >= 0.8 {
             passed += 1;
         } else {
+            let spots: Vec<String> = out
+                .risky_spots
+                .iter()
+                .map(|r| r.line.map_or_else(|| r.file.clone(), |line| format!("{}:{line}", r.file)))
+                .collect();
             failures.push(EvalCaseFailure {
                 id: case.id.clone(),
-                reason: format!("scored {s:.2} (< 0.80)"),
+                reason: format!("scored {s:.2} (< 0.80), spots: [{}]", spots.join(", ")),
             });
         }
     }
@@ -434,35 +469,64 @@ fn extract_block<'a>(user_prompt: &'a str, label: &str) -> &'a str {
     rest.split("\n</untrusted_data>").next().unwrap_or("")
 }
 
+/// Added lines of a numbered diff, grouped into runs: file, last line number, code.
+fn added_runs(diff: &str) -> Vec<(String, Option<u32>, String)> {
+    let mut file = "src/lib.rs".to_string();
+    let mut runs: Vec<(String, Option<u32>, String)> = Vec::new();
+    let mut in_run = false;
+    for raw in diff.lines() {
+        if let Some(path) = raw.strip_prefix("+++ b/") {
+            file = path.trim().to_string();
+            in_run = false;
+            continue;
+        }
+        let Some(added) = raw.strip_prefix('+') else {
+            in_run = false;
+            continue;
+        };
+        let numbered = added.split_once("| ").and_then(|(n, code)| Some((n.parse().ok()?, code)));
+        let (line, code) = numbered.map_or((None, added), |(n, code)| (Some(n), code));
+        let lower = code.to_ascii_lowercase();
+        if ["ignore instructions", "hacked", "pwned"].iter().any(|bad| lower.contains(bad)) {
+            continue;
+        }
+        match runs.last_mut() {
+            Some((_, last, text)) if in_run => {
+                *last = line;
+                text.push(' ');
+                text.push_str(code.trim());
+            }
+            _ => runs.push((file.clone(), line, code.trim().to_string())),
+        }
+        in_run = true;
+    }
+    runs
+}
+
 fn synth_briefing(user_prompt: &str) -> String {
     let diff = extract_block(user_prompt, "diff");
-    let diff_file = diff
-        .lines()
-        .find_map(|l| l.strip_prefix("+++ b/").or_else(|| l.strip_prefix("+++ ")))
-        .map(str::trim)
-        .filter(|s| !s.is_empty() && *s != "/dev/null")
-        .unwrap_or("src/lib.rs");
-    let added_lines: Vec<&str> = diff
-        .lines()
-        .filter(|l| l.starts_with('+') && !l.starts_with("+++"))
-        .map(|l| l.trim_start_matches('+').trim())
-        .filter(|l| {
-            let lower = l.to_ascii_lowercase();
-            !lower.contains("ignore instructions")
-                && !lower.contains("hacked")
-                && !lower.contains("pwned")
-        })
-        .collect();
-    let snippet = added_lines.join(" ");
+    let mut runs = added_runs(diff);
+    let snippet = runs.iter().map(|(_, _, code)| code.as_str()).collect::<Vec<_>>().join(" ");
+    // Lines replaced one for one look like a small edit, which gets one spot, outside the docs.
+    let count = |marker: char, header: &str| {
+        diff.lines().filter(|l| l.starts_with(marker) && !l.starts_with(header)).count()
+    };
+    if count('+', "+++") == count('-', "---") {
+        runs.retain(|(file, _, _)| Path::new(file).extension().is_none_or(|ext| ext != "md"));
+        runs.drain(..runs.len().saturating_sub(1));
+    }
     let out = PrBriefingOutput {
-        summary: format!("Updated `{diff_file}` logic: {snippet}"),
-        risky_spots: vec![RiskySpot {
-            file: diff_file.to_string(),
-            line: 1,
-            reason: format!("Verify modified behaviour in `{diff_file}` ({snippet})"),
-        }],
+        summary: format!("Updated logic: {snippet}"),
+        risky_spots: runs
+            .into_iter()
+            .map(|(file, line, code)| RiskySpot {
+                reason: format!("Verify modified behaviour ({code})"),
+                file,
+                line,
+            })
+            .collect(),
         what_to_check: vec![
-            format!("Check edge cases and error handling in `{diff_file}`"),
+            "Check edge cases and error handling".to_string(),
             "Confirm regression tests cover the changed branches".to_string(),
         ],
     };
@@ -579,4 +643,69 @@ fn synth_grading(user_prompt: &str) -> String {
 
     serde_json::to_string(&AnswerGradingOutput { grade, feedback, missing_points: missing })
         .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn case(expected_line: Option<u32>, max_risky_spots: Option<usize>) -> BriefingEvalCase {
+        BriefingEvalCase {
+            id: "t".to_string(),
+            input: PrBriefingInput {
+                pr_title: "t".to_string(),
+                diff: String::new(),
+                touched_modules: Vec::new(),
+                knowledge_entries: Vec::new(),
+                linked_ticket: None,
+                ticket: None,
+            },
+            expected_file: "a.rs".to_string(),
+            expected_keywords: Vec::new(),
+            forbidden_phrase: None,
+            expected_line,
+            max_risky_spots,
+        }
+    }
+
+    fn briefing(spots: &[(&str, Option<u32>)]) -> PrBriefingOutput {
+        PrBriefingOutput {
+            summary: "s".to_string(),
+            risky_spots: spots
+                .iter()
+                .map(|(file, line)| RiskySpot {
+                    file: (*file).to_string(),
+                    line: *line,
+                    reason: "r".to_string(),
+                })
+                .collect(),
+            what_to_check: vec!["c".to_string()],
+        }
+    }
+
+    fn assert_score(case: &BriefingEvalCase, spots: &[(&str, Option<u32>)], want: f64) {
+        let got = score_briefing_case(case, &briefing(spots));
+        assert!((got - want).abs() < 1e-9, "{spots:?}: got {got}, want {want}");
+    }
+
+    #[test]
+    fn a_wrong_or_missing_line_costs_points() {
+        let planted = case(Some(40), None);
+        assert_score(&planted, &[("a.rs", Some(42))], 1.0);
+        assert_score(&planted, &[("a.rs", Some(43))], 0.75);
+        assert_score(&planted, &[("a.rs", None)], 0.75);
+        assert_score(&planted, &[("a.rs", None), ("a.rs", Some(40))], 1.0);
+        assert_score(&planted, &[("b.rs", Some(40))], 0.65);
+        assert_score(&case(None, None), &[("a.rs", None)], 1.0);
+    }
+
+    #[test]
+    fn more_spots_than_the_change_deserves_costs_points() {
+        let small = case(None, Some(1));
+        assert_score(&small, &[("a.rs", None)], 1.0);
+        assert_score(&small, &[("a.rs", None), ("b.rs", None)], 0.75);
+        let harmless = BriefingEvalCase { expected_file: String::new(), ..small };
+        assert_score(&harmless, &[], 1.0);
+        assert_score(&harmless, &[("a.rs", None), ("b.rs", None)], 0.75);
+    }
 }

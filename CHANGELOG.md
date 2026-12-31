@@ -17,6 +17,8 @@ All notable changes to Fogline are documented here. The format follows [Keep a C
 
 ### Changed
 
+- Pull request briefings are shorter and more accurate. They show at most 5 risks and 5 checks, the most serious first. The model now sees the real line number of every line in the diff. Fogline removes line numbers that the diff doesn't contain, and risks in files that the pull request doesn't touch.
+- `fogline-llm`: `RiskySpot::line` is an `Option`, because a risk can have no reliable line number.
 - `fogline-mcp`: `who_understands`, `module_brief`, `coverage_risk` and `my_learning_path` count only experts who consented to `lead` visibility or wider, plus the person asking. The same goes for the prompts and the module resource. Before, a count could reveal that somebody who shares nothing is an expert (#82).
 - `fogline-store`: `list_module_aggregate_stats` takes the viewer, and no longer returns `best_score`, which can be one person's score (#82).
 - New crate `fogline-flows` holds the pull request briefing, merge gate, gate simulation and self-check logic that lived inside the `fogline` command line, so a server can run the same code. Commands and their output are unchanged (#21).
