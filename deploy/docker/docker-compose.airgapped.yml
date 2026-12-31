@@ -11,7 +11,7 @@
 
 services:
   fogline:
-    image: ${FOGLINE_IMAGE:-fogline:0.2.1}
+    image: ${FOGLINE_IMAGE:-fogline:0.3.0}
     build:
       context: ../..
       dockerfile: deploy/docker/Dockerfile
