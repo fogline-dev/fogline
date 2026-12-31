@@ -35,7 +35,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: fogline-dev/fogline/integrations/github-action@v0.2.1
+      - uses: fogline-dev/fogline/integrations/github-action@v0.3.0
         with:
           gate: "false" # the Fogline workflow already runs it
           brief: "true"

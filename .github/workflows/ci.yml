@@ -180,7 +180,7 @@ jobs:
         os: [ubuntu-latest, windows-latest]
         # Fixed releases: the default one doesn't exist yet while a release is prepared. They are
         # signed by the old and the new repository, which install.sh checks in different ways.
-        version: [v0.1.0, v0.2.1]
+        version: [v0.1.0, v0.3.0]
     steps:
       - uses: actions/checkout@v7
         with:
