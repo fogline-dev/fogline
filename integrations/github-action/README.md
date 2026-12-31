@@ -44,6 +44,18 @@ jobs:
 
 Start with `mode: advisory` gates. To make a blocking gate stop a merge, add **Fogline comprehension gate** to the required status checks of your branch.
 
+### Choose the model for briefings
+
+Briefings use your own API key, and your provider bills you for them. By default Fogline uses Anthropic's large model, Claude Opus. To use the cheaper Claude Haiku, add this to `.fogline.yml` in the root of your repository:
+
+```yaml
+version: 1
+llm:
+  models: { briefing: small }
+```
+
+It takes effect once it is merged into the target branch.
+
 ## Inputs
 
 | Input | Default | What it does |
